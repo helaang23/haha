@@ -1,0 +1,279 @@
+{
+  "entities": {
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Progres belajar, XP, avatar, log aktivitas, dan riwayat TKA milik seorang pengguna (tanpa PII).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID Firebase Auth pemilik dokumen."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Nama tampilan pelajar."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total XP pengguna (>= 0)."
+        },
+        "games": {
+          "type": "integer",
+          "description": "Jumlah permainan selesai (>= 0)."
+        },
+        "avatar": {
+          "type": "object",
+          "description": "Konfigurasi avatar (kunci pendek integer)."
+        },
+        "chapters": {
+          "type": "object",
+          "description": "Ringkasan progres per bab."
+        },
+        "journalLog": {
+          "type": "object",
+          "description": "Catatan aktivitas harian (tanggal -> {xp, n, min})."
+        },
+        "target": {
+          "type": "object",
+          "description": "Target belajar harian ({xp, min})."
+        },
+        "tkaHistory": {
+          "type": "array",
+          "description": "Riwayat simulasi TKA terakhir (maks. 20)."
+        },
+        "syncSnapshot": {
+          "type": "object",
+          "description": "Data sinkronisasi terstruktur opsional (bounded native map)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat pertama dibuat."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp saat terakhir diperbarui."
+        }
+      },
+      "required": ["ownerId", "displayName", "xp", "games", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Data pribadi pengguna (email) yang terisolasi khusus untuk pemilik akun.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "createdAt", "updatedAt"]
+    },
+    "ScheduleItem": {
+      "title": "ScheduleItem",
+      "description": "Satu item jadwal belajar/ujian/tugas dalam jurnal pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "chapterId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "date", "done", "createdAt", "updatedAt"]
+    },
+    "GradeItem": {
+      "title": "GradeItem",
+      "description": "Satu entri nilai sekolah/tryout milik pengguna.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "score": {
+          "type": "number"
+        },
+        "kkm": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "subject", "score", "date", "createdAt", "updatedAt"]
+    },
+    "CustomChapter": {
+      "title": "CustomChapter",
+      "description": "Bab materi unggahan pengguna (hasil analisis & verifikasi AI).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "icon": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "tag": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "src": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "cards": {
+          "type": "array"
+        },
+        "terms": {
+          "type": "array"
+        },
+        "quiz": {
+          "type": "array"
+        },
+        "pairs": {
+          "type": "array"
+        },
+        "sortData": {
+          "type": "array"
+        },
+        "verifiedCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "title", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProgress" },
+      "description": "Dokumen progres belajar per pengguna (akses khusus pemilik akun)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Dokumen PII privat (docId: 'info') terpisah dari profil progres."
+    },
+    "/users/{userId}/jadwal/{itemId}": {
+      "schema": { "$ref": "#/entities/ScheduleItem" },
+      "description": "Subkoleksi jadwal belajar pengguna."
+    },
+    "/users/{userId}/nilai/{itemId}": {
+      "schema": { "$ref": "#/entities/GradeItem" },
+      "description": "Subkoleksi nilai sekolah pengguna."
+    },
+    "/users/{userId}/customChapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/CustomChapter" },
+      "description": "Subkoleksi bab materi unggahan pengguna."
+    }
+  }
+}

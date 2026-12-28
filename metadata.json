@@ -1,0 +1,8 @@
+{
+  "name": "IPSeru! — Belajar SMA Lewat Game",
+  "description": "Belajar Sosiologi, Geografi, Ekonomi, PPKn, Sejarah, Matematika, Bahasa Indonesia, dan Bahasa Inggris SMA lewat game. 157 bab, bank soal 50+ per bab, Simulasi TKA dengan peluang lulus PTN, bot, LCC, serta mode offline dan online.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

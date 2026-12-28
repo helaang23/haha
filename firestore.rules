@@ -1,0 +1,253 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Reusable Hardened Primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isValidOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+    function isValidDateStr(val) {
+      return val is string && val.size() <= 20 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+    function isValidOptList(data, field, maxLen) {
+      return !(field in data) || (
+        data[field] is list &&
+        data[field].size() <= maxLen &&
+        (data[field].size() == 0 || data[field][0] is map || data[field][0] is list || data[field][0] is string)
+      );
+    }
+    function isValidOptMap(data, field, maxKeys) {
+      return !(field in data) || (data[field] is map && data[field].size() <= maxKeys);
+    }
+
+    // ---- Validation Blueprints (no existing()/diff() inside helpers) ----
+    function isValidUserProgress(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'xp', 'games', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'displayName', 'xp', 'games', 'avatar',
+          'chapters', 'journalLog', 'target', 'tkaHistory',
+          'syncSnapshot', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.displayName is string && data.displayName.size() <= 80 &&
+        data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+        data.games is int && data.games >= 0 && data.games <= 1000000 &&
+        isValidOptMap(data, 'avatar', 40) &&
+        isValidOptMap(data, 'chapters', 300) &&
+        isValidOptMap(data, 'journalLog', 500) &&
+        isValidOptMap(data, 'target', 10) &&
+        isValidOptList(data, 'tkaHistory', 20) &&
+        isValidOptMap(data, 'syncSnapshot', 30) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateInfo(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'email', 'createdAt', 'updatedAt']) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidScheduleItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'date', 'done', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'subject', 'chapterId', 'date',
+          'time', 'kind', 'done', 'note', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        isValidOptStr(data, 'subject', 40) &&
+        isValidOptStr(data, 'chapterId', 64) &&
+        isValidDateStr(data.date) &&
+        isValidOptStr(data, 'time', 10) &&
+        isValidOptStr(data, 'kind', 30) &&
+        data.done is bool &&
+        isValidOptStr(data, 'note', 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidGradeItem(data, userId) {
+      return data.keys().hasAll(['ownerId', 'subject', 'score', 'date', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'subject', 'label', 'kind', 'score',
+          'kkm', 'date', 'note', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 40 &&
+        isValidOptStr(data, 'label', 120) &&
+        isValidOptStr(data, 'kind', 30) &&
+        (data.score is int || data.score is float) && data.score >= 0 && data.score <= 1000 &&
+        (!('kkm' in data) || ((data.kkm is int || data.kkm is float) && data.kkm >= 0 && data.kkm <= 1000)) &&
+        isValidDateStr(data.date) &&
+        isValidOptStr(data, 'note', 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCustomChapter(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'title', 'icon', 'tag', 'src', 'cards',
+          'terms', 'quiz', 'pairs', 'sortData', 'verifiedCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        isValidOptStr(data, 'icon', 16) &&
+        isValidOptStr(data, 'tag', 200) &&
+        isValidOptStr(data, 'src', 160) &&
+        isValidOptList(data, 'cards', 40) &&
+        isValidOptList(data, 'terms', 80) &&
+        isValidOptList(data, 'quiz', 80) &&
+        isValidOptList(data, 'pairs', 30) &&
+        isValidOptList(data, 'sortData', 20) &&
+        (!('verifiedCount' in data) || (data.verifiedCount is int && data.verifiedCount >= 0 && data.verifiedCount <= 200)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- Master Collection: /users/{userId} ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProgress(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProgress(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'xp', 'games', 'avatar', 'chapters',
+          'journalLog', 'target', 'tkaHistory', 'syncSnapshot', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // ---- Split PII Subcollection: /users/{userId}/private/{docId} ----
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && docId == 'info' && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) && isValidId(docId) && docId == 'info' &&
+          isValidPrivateInfo(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) && isValidId(docId) && docId == 'info' &&
+          isValidPrivateInfo(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(docId) && docId == 'info';
+      }
+
+      // ---- Subcollection: /users/{userId}/jadwal/{itemId} ----
+      match /jadwal/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) && isValidId(itemId) &&
+          isValidScheduleItem(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) && isValidId(itemId) &&
+          isValidScheduleItem(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'subject', 'chapterId', 'date', 'time', 'kind', 'done', 'note', 'updatedAt'
+          ]) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(itemId);
+      }
+
+      // ---- Subcollection: /users/{userId}/nilai/{itemId} ----
+      match /nilai/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) && isValidId(itemId) &&
+          isValidGradeItem(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) && isValidId(itemId) &&
+          isValidGradeItem(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'subject', 'label', 'kind', 'score', 'kkm', 'date', 'note', 'updatedAt'
+          ]) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(itemId);
+      }
+
+      // ---- Subcollection: /users/{userId}/customChapters/{chapterId} ----
+      match /customChapters/{chapterId} {
+        allow get: if isValidId(userId) && isValidId(chapterId) && isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) && isValidId(chapterId) &&
+          isValidCustomChapter(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) && isValidId(chapterId) &&
+          isValidCustomChapter(incoming(), userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'icon', 'tag', 'src', 'cards', 'terms', 'quiz',
+            'pairs', 'sortData', 'verifiedCount', 'updatedAt'
+          ]) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(chapterId);
+      }
+    }
+  }
+}

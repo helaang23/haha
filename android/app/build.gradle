@@ -1,0 +1,74 @@
+plugins {
+    id "com.android.application"
+}
+
+// Aset web: hasil "prepare-assets" (JS ditranspilasi untuk WebView lama) bila ada, selain itu folder public/.
+def builtAssets = file("${projectDir}/../build-assets")
+def webAssets = builtAssets.exists() ? builtAssets : file("${projectDir}/../../public")
+
+// Kunci tanda tangan TETAP agar APK versi baru selalu bisa dipasang menimpa versi lama.
+// Kunci TIDAK disimpan di repo: CI mengambilnya dari secret (atau cache) lewat variabel lingkungan
+// IPSERU_KEYSTORE / IPSERU_KEYSTORE_PASS / IPSERU_KEY_ALIAS / IPSERU_KEY_PASS.
+// Tanpa kunci (build lokal), APK ditandatangani kunci debug.
+def ksPath = System.getenv("IPSERU_KEYSTORE")
+def ksFile = ksPath ? file(ksPath) : null
+def hasKey = ksFile != null && ksFile.exists()
+
+android {
+    namespace "id.ipseru.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "id.ipseru.app"
+        minSdk 21
+        targetSdk 35
+        // Nomor versi naik otomatis tiap build CI, sehingga APK baru selalu dianggap
+        // "pembaruan" dan bisa dipasang menimpa versi lama (bukan ditolak sebagai downgrade).
+        def run = Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        versionCode 100 + run
+        versionName "4.0." + run
+    }
+
+    signingConfigs {
+        if (hasKey) {
+            release {
+                storeFile ksFile
+                storePassword System.getenv("IPSERU_KEYSTORE_PASS")
+                keyAlias System.getenv("IPSERU_KEY_ALIAS") ?: "ipseru"
+                keyPassword System.getenv("IPSERU_KEY_PASS") ?: System.getenv("IPSERU_KEYSTORE_PASS")
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig hasKey ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    // Satu APK universal untuk semua arsitektur (aplikasi ini tanpa kode native).
+    splits { abi { enable false } }
+
+    sourceSets {
+        main.assets.srcDirs = [webAssets]
+    }
+
+    androidResources {
+        noCompress "woff2"
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

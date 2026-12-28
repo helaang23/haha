@@ -1,0 +1,152 @@
+name: Publish website and Android app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # Cek harian: begitu DNS ipseru.com siap, situs otomatis dipasang ke domain itu.
+  schedule:
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  android:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Prepare web assets (transpile for older Android WebView)
+        run: bash android/prepare-assets.sh
+      # Kunci tanda tangan harus SAMA di setiap build agar pembaruan APK bisa menimpa versi lama.
+      # Paling aman: simpan kunci sebagai secret ANDROID_KEYSTORE_B64 (+ ANDROID_KEYSTORE_PASS).
+      # Bila secret belum ada, kunci dibuat sekali lalu disimpan di cache Actions (bukan di repo).
+      - name: Restore signing key cache
+        id: keycache
+        uses: actions/cache@v4
+        with:
+          path: ~/.ipseru-key
+          key: ipseru-signing-key-v1
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          mkdir -p ~/.ipseru-key
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > ~/.ipseru-key/release.jks
+            printf '%s' "$KS_PASS" > ~/.ipseru-key/pass
+            echo "Memakai kunci dari secret."
+          elif [ ! -f ~/.ipseru-key/release.jks ]; then
+            openssl rand -hex 24 > ~/.ipseru-key/pass
+            keytool -genkeypair -keystore ~/.ipseru-key/release.jks -storepass "$(cat ~/.ipseru-key/pass)" -keypass "$(cat ~/.ipseru-key/pass)" \
+              -alias ipseru -keyalg RSA -keysize 2048 -validity 12000 -dname "CN=IPSeru, OU=Belajar, O=IPSeru, C=ID"
+            echo "Kunci baru dibuat dan disimpan di cache."
+          else
+            echo "Memakai kunci dari cache."
+          fi
+          echo "::add-mask::$(cat ~/.ipseru-key/pass)"
+          echo "IPSERU_KEYSTORE=$HOME/.ipseru-key/release.jks" >> "$GITHUB_ENV"
+          echo "IPSERU_KEYSTORE_PASS=$(cat ~/.ipseru-key/pass)" >> "$GITHUB_ENV"
+      - name: Build signed offline Android APK
+        run: gradle --no-daemon -p android assembleRelease
+      - name: Verify APK
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/apksigner" verify --print-certs "$APK" | head -5
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package|sdkVersion|targetSdkVersion|native-code" || true
+          unzip -l "$APK" | grep -c "assets/" 
+      - name: Publish APK download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk /tmp/IPSeru.apk
+          NOTES="Versi APK Android terbaru IPSeru (build ${GITHUB_RUN_NUMBER}). Offline, Android 5.0 ke atas, satu APK untuk semua jenis HP (arm, arm64, x86). Cara pasang: unduh lewat Chrome (bukan browser di dalam WhatsApp/Instagram), buka berkas, izinkan sumber tidak dikenal, lalu Instal; bila Play Protect memperingatkan pilih Detail lainnya lalu Tetap instal. Jika muncul Aplikasi tidak terpasang: hapus versi lama lalu pasang ulang, atau unduh ulang berkas yang mungkin belum lengkap. Panduan lengkap: https://helaang23.github.io/ipserubanget/public/#/pasang"
+          if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create latest --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "IPSeru Android" --notes "$NOTES"
+          else
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --notes "$NOTES" || true
+          fi
+          gh release upload latest /tmp/IPSeru.apk --repo "$GITHUB_REPOSITORY" --clobber
+
+  keep-signing-key:
+    # Cache Actions dihapus bila 7 hari tidak dipakai. Job harian ini membaca cache kunci
+    # tanda tangan agar tetap hidup, sehingga APK berikutnya memakai kunci yang SAMA dan
+    # bisa dipasang menimpa versi lama (tanpa "Aplikasi tidak terpasang").
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.ipseru-key
+          key: ipseru-signing-key-v1
+      - run: ls ~/.ipseru-key >/dev/null 2>&1 && echo "Kunci tanda tangan masih tersimpan." || echo "::warning::Kunci tanda tangan tidak ditemukan di cache. Simpan sebagai secret ANDROID_KEYSTORE_B64."
+
+  website:
+    # Menerbitkan folder public/ ke branch gh-pages. GitHub Pages menyajikan branch ini
+    # (Settings → Pages → Deploy from a branch → gh-pages / root), tanpa butuh izin admin di workflow.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish public/ to gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd public
+          touch .nojekyll
+          # Domain kustom ipseru.com: CNAME hanya dipasang bila DNS domain sudah mengarah ke
+          # GitHub Pages, supaya alamat github.io tidak dialihkan ke domain yang belum aktif.
+          GH_IPS="185.199.108.153 185.199.109.153 185.199.110.153 185.199.111.153"
+          A=$(dig +short A ipseru.com @1.1.1.1 | sort -u)
+          if [ -n "$A" ] && [ -z "$(for ip in $A; do echo "$GH_IPS" | grep -qw "$ip" || echo bad; done)" ]; then
+            echo "ipseru.com" > CNAME; echo "DNS ipseru.com siap → CNAME dipasang"
+          else
+            rm -f CNAME; echo "DNS ipseru.com belum mengarah ke GitHub Pages ($A) → tetap di github.io"
+          fi
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Deploy ${GITHUB_SHA}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+
+  pages:
+    if: github.event_name != 'schedule'
+    # Jalur kedua: bila Settings → Pages → Source diatur ke "GitHub Actions",
+    # situs diterbitkan lewat deploy-pages. Bila sumbernya branch gh-pages, job ini boleh gagal.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: touch public/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deploy
+        uses: actions/deploy-pages@v4
